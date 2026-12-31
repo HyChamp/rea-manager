@@ -37,11 +37,12 @@ REA · 不带参数 = 看状态
 
 `on` 默认 `--auto`：只选**本机有引擎**的工具族（例如装了 IDA+JADX 的机器约 99 / 全量 263 个工具），不是功能缺失——没装引擎的族开了也跑不通，CLI 的 204 条命令也不受族限制。要强制全开 263 个：`toggle.py on --families` 后列出全部 19 个族（与 `--auto` 互斥），可用族名见 `toggle.py --help` 或脚本里的 `VALID_FAMILIES`。
 
-## 三条硬约束（说错就是误导用户）
+## 硬约束（说错就是误导用户）
 
 1. **注册由客户端启动时读取**：`on`/`off` 改完必须重启，当前会话不变。
 2. **新服务要在「连接器管理 → 自定义连接器」点一次信任**，否则重启也不加载。
 3. **`hot-cold` 只加载 4 个热工具**（`binary_session`/`open_binary`/`close_binary`/`get_evidence_bundle`）；要真正分析必须 `full`。
+4. **`on`/`off` 直接改的客户端**只有 workbuddy / codebuddy / cursor 的 `mcp.json`；其他客户端（Claude Code、Codex 等）按 `toggle.py on` 的提示用 `rea setup --client <id>`。
 
 ## 固定版本（稳定优先，不追最新）
 

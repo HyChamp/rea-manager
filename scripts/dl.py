@@ -10,6 +10,7 @@
 """
 import hashlib
 import os
+import re
 import sys
 import time
 import urllib.error
@@ -63,6 +64,15 @@ def download(url, dest, expected_size=0, checksum=None, tries=30):
                 if mode == "wb":
                     have = 0
                 length = r.headers.get("Content-Length")
+                if not expected_size:
+                    # 调用方不知道总长度时（如 JADX 下载）必须从响应头里学：
+                    # 否则"写进几百 KB"就被当成下完，校验失败删文件，断点续传形同虚设。
+                    if r.status == 206:
+                        m = re.search(r"/(\d+)\s*$", r.headers.get("Content-Range") or "")
+                        if m:
+                            expected_size = int(m.group(1))
+                    elif length and length.isdigit():
+                        expected_size = have + int(length)
                 total = have + (int(length) if length and length.isdigit() else 0)
                 with open(dest, mode) as f:
                     while True:

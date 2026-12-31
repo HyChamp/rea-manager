@@ -16,7 +16,6 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from _common import run  # noqa: E402
 import toggle  # noqa: E402
 
 MB = 1024 * 1024

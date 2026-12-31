@@ -17,6 +17,15 @@ from _common import IS_WIN, run, save_state  # noqa: E402
 BEGIN = "# >>> REA setup >>>"
 END = "# <<< REA setup <<<"
 
+# 环境变量名 → env.json 里各脚本约定读取的键名（_common.hydrate_rea_env / doctor.py 用）
+# 之前直接存 k.lower()，写出 rea_jadx_mcp_jar / rea_ida_mcp_config，没有任何脚本读，
+# 等于 --persist 之后状态文件对后续安装/验证不可见。
+STATE_KEYS = {
+    "REA_JADX_MCP_JAR": "jadx_jar",
+    "REA_IDA_MCP_CONFIG": "ida_config",
+    "JAVA_HOME": "jdk_home",
+}
+
 IDA_TEMPLATE = """{
   "command": "python",
   "args": [
@@ -61,6 +70,9 @@ def write_block(path, block):
         end = old.find(END, start)
         if end >= 0:
             old = old[:start] + old[end + len(END):]
+        else:
+            # 只有开头没有结尾（写到一半/被手改坏）：从 BEGIN 起整段丢弃，避免重复堆积
+            old = old[:start]
     new = old.rstrip("\n") + "\n\n" + block + "\n"
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
@@ -130,7 +142,7 @@ def main():
                 failed.append(k)
                 print("[!] setx %s 失败：%s" % (k, (out or "")[:200]))
         if not args.dry_run:
-            save_state(**{k.lower(): v for k, v in exports})
+            save_state(**{STATE_KEYS.get(k, k.lower()): v for k, v in exports})
             print("\n新开的终端会自动带上这些变量；当前窗口用上面的 . \"rea-env.ps1\"。")
         return 1 if failed else 0
 
@@ -142,7 +154,7 @@ def main():
         print("会写入 %s：\n%s" % (profile, block))
         return 0
     write_block(profile, block)
-    save_state(**{k.lower(): v for k, v in exports})
+    save_state(**{STATE_KEYS.get(k, k.lower()): v for k, v in exports})
     print("[OK] 已写入 %s（重复执行会替换而非追加）" % profile)
     print(block)
     print("\n执行 source %s 或重开终端使其生效。" % profile)

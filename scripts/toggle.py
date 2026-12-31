@@ -197,6 +197,31 @@ def find_registrations():
     return found
 
 
+def registration_path_problems(spec):
+    """检查注册条目里的 command/启动参数指向的文件是否还在；返回问题列表。
+
+    换机器/重装/升级 Node 后 mcp.json 可能还留着旧绝对路径，客户端会静默起不来，
+    但 status 仍显示 [开]。这里把这类"注册在、命令没了"的情况明确报出来。
+    """
+    bad = []
+    if not isinstance(spec, dict):
+        return ["注册条目不是对象"]
+    cmd = str(spec.get("command") or "").strip()
+    if not cmd:
+        bad.append("缺少 command")
+    elif (os.sep in cmd or "/" in cmd) and not os.path.exists(cmd.replace("/", os.sep)):
+        bad.append("command 不存在：%s" % cmd)
+    elif not (os.sep in cmd or "/" in cmd) and not shutil.which(cmd):
+        bad.append("command 不在 PATH：%s" % cmd)
+    script_exts = (".js", ".mjs", ".cjs", ".py", ".json", ".jar", ".exe", ".cmd", ".bat", ".ps1")
+    for a in spec.get("args") or []:
+        text = str(a)
+        if text.lower().endswith(script_exts) and (os.sep in text or "/" in text) \
+                and not os.path.exists(text.replace("/", os.sep)):
+            bad.append("启动参数指向不存在的文件：%s" % text)
+    return bad
+
+
 # ------------------------------ status ------------------------------------ #
 def scan_engines():
     """扫描本机实际装了哪些分析引擎/辅助工具。
@@ -363,6 +388,12 @@ def cmd_status(args):
                         or env.get("REA_MCP_CATALOG_PROFILE") or "(默认)")
                 print("[开] %-10s %s" % (c, p))
                 print("      条目=%s  族=%s  目录=%s" % (name, fam, prof))
+                problems = registration_path_problems(spec)
+                if problems:
+                    print("      [!] 注册条目指向失效路径：")
+                    for prob in problems:
+                        print("          - %s" % prob)
+                    print("          多半是搬家/重装后旧路径；重新 on 一次即可刷新。")
                 if env:
                     stale = [k for k, v in env.items() if v and os.sep in str(v)
                              and not os.path.exists(str(v).replace("/", os.sep))]

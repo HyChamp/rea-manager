@@ -17,11 +17,12 @@ import argparse
 import json
 import os
 import shutil
+import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _common import (  # noqa: E402
-    apply_toolchain, hydrate_rea_env, jdk_has_compiler, load_state, run, sha256_file,
+    _decode, apply_toolchain, hydrate_rea_env, jdk_has_compiler, load_state, run, sha256_file,
 )
 
 JADX_SHA = "6e5eacf500b64292bfb73c49797c1958f6ee44646e43e868039ae7feb573ff75"
@@ -110,14 +111,36 @@ def check_ida():
             reg = json.load(f)
     except Exception as e:  # noqa: BLE001
         return BAD, "注册 JSON 解析失败：%s" % e, {}
-    cmd = reg.get("command") or ""
+    cmd = str(reg.get("command") or "").strip()
+    args = [str(a) for a in (reg.get("args") or [])]
     exe = cmd if os.path.isabs(cmd) else (shutil.which(cmd) or "")
     if not exe or not os.path.isfile(exe):
         return BAD, "注册的命令不存在：%s" % (cmd or "(空)"), {}
-    rc, out = run([exe, "--help"], shell=False, timeout=90)
-    if rc == 0 or "usage" in (out or "").lower():
-        return OK, "桥接可启动：%s" % exe, {"register": cfg}
-    return BAD, "桥接启动失败：%s" % (out or "(无输出)")[:200], {"register": cfg}
+    env = dict(os.environ)
+    env.update({str(k): str(v) for k, v in (reg.get("env") or {}).items()})
+
+    # 关键：必须带上注册里的 args 再 --help。只跑 `<command> --help` 验证的只是
+    # 解释器本身（python.exe --help 永远退出码 0），桥接坏没坏根本测不出来。
+    def probe(extra, timeout, stdin=None):
+        try:
+            p = subprocess.run([exe] + args + extra, capture_output=True, timeout=timeout,
+                               env=env, stdin=stdin)
+            return p.returncode, (_decode(p.stdout) + _decode(p.stderr)).strip()
+        except subprocess.TimeoutExpired:
+            return None, "TIMEOUT"
+        except Exception as e:  # noqa: BLE001
+            return -1, "ERR: %s" % e
+
+    rc, out = probe(["--help"], 60)
+    if rc == 0 and ("usage" in out.lower() or "help" in out.lower()):
+        return OK, "桥接可启动：%s %s --help" % (os.path.basename(exe), " ".join(args)), {"register": cfg}
+    # 少数入口不认 --help：空 stdin 再试一次，能干净退出或保持等待即算可启动
+    rc2, out2 = probe([], 15, stdin=subprocess.DEVNULL)
+    if rc2 == 0:
+        return OK, "桥接可启动（空 stdin 正常退出）：%s %s" % (os.path.basename(exe), " ".join(args)), {"register": cfg}
+    if rc2 is None:
+        return OK, "桥接可启动（等待 stdio 输入）：%s %s" % (os.path.basename(exe), " ".join(args)), {"register": cfg}
+    return BAD, "桥接启动失败：%s" % (out or out2 or "(无输出)")[:200], {"register": cfg}
 
 
 def check_android():
@@ -138,15 +161,23 @@ def check_android():
     return BAD, "；".join(detail), {"jar": jar}
 
 
+def _rea_argv(*args):
+    """构造 rea 的子进程 argv：Windows 上 rea 是 .cmd，shell=False 需借 cmd /c 启动。"""
+    exe = shutil.which("rea") or "rea"
+    if os.name == "nt" and exe.lower().endswith((".cmd", ".bat")):
+        return ["cmd", "/c", exe] + list(args)
+    return [exe] + list(args)
+
+
 def smoke_android(apk):
-    rc, out = run('rea inspect-android-package "%s" --json' % apk, timeout=1200)
+    rc, out = run(_rea_argv("inspect-android-package", apk, "--json"), shell=False, timeout=1200)
     if rc == 0 and out.strip():
         return OK, "smoke 通过：%s" % apk
     return BAD, "smoke 失败：%s" % (out or "(无输出)")[-400:]
 
 
 def smoke_binary(binary, symbol):
-    rc, out = run('rea function "%s" %s --json' % (binary, symbol), timeout=1800)
+    rc, out = run(_rea_argv("function", binary, symbol, "--json"), shell=False, timeout=1800)
     if rc == 0 and out.strip():
         return OK, "smoke 通过：%s @ %s" % (binary, symbol)
     return BAD, "smoke 失败：%s" % (out or "(无输出)")[-400:]

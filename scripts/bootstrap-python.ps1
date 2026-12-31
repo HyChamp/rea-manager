@@ -47,7 +47,8 @@ function Get-FileWithResume([string]$url, [string]$out) {
                 Write-Host "  download (attempt $i)"
             }
             $resp = $req.GetResponse()
-            $remoteSize = $resp.ContentLength + $have
+            $remoteSize = 0
+            if ($resp.ContentLength -gt 0) { $remoteSize = $resp.ContentLength + $have }
             $stream = $resp.GetResponseStream()
             $mode = "Create"
             if ($have -gt 0 -and $resp.StatusCode -eq [System.Net.HttpStatusCode]::PartialContent) { $mode = "Append" }
@@ -66,10 +67,15 @@ function Get-FileWithResume([string]$url, [string]$out) {
             }
             $fs.Close(); $stream.Close(); $resp.Close()
             Write-Progress -Activity "python embeddable" -Completed
-            if ($have -ge $minSize) { return $true }
+            if ($remoteSize -gt 0) {
+                if ($have -ge $remoteSize) { return $true }
+            } elseif ($have -ge $minSize) { return $true }
             Write-Host "  incomplete ($([math]::Round($have/1MB,1)) MB), retrying"
         } catch {
+            $code = 0
+            try { if ($_.Exception.Response) { $code = [int]$_.Exception.Response.StatusCode } } catch {}
             Write-Host "  interrupted: $($_.Exception.Message)"
+            if ($code -eq 416 -and (Test-Path $out)) { Remove-Item $out -Force }
         }
     }
     return $false
