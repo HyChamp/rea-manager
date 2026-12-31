@@ -152,6 +152,13 @@ def install_manager_into(skills_root, dry_run=False):
     if os.path.abspath(os.path.dirname(dest)) == os.path.abspath(src):
         return True, "源即目标（正在 skills 目录内运行），跳过", dest
     if dry_run:
+        if os.path.isdir(dest):
+            try:
+                same = _manager_fingerprint(dest) == _manager_fingerprint(src)
+            except Exception:
+                same = False
+            if same:
+                return True, "已是最新（%s）" % dest, dest
         return True, "将安装/更新 %s" % dest, dest
     os.makedirs(skills_root, exist_ok=True)
     for stray in sweep_stray_backups(skills_root):

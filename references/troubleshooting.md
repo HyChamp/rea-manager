@@ -23,7 +23,7 @@
 | `rea doctor` 看不到 ida 引擎 | REA 版本不含适配器，或没设环境变量 | 更新 REA；设 `REA_IDA_MCP_CONFIG` 与 `REA_ANALYSIS_PROVIDER=ida`；或直接跑 `install_ida.py` 一键配置 |
 | `install_ida.py` 报"未探测到 IDA 目录" | IDA 装在非标准位置 | 用 `--ida-dir "你的IDA安装目录"` 手动指定一次（含 `ida.exe` 那层） |
 | 装了桥接但分析时找不到工具 | 装错成 PyPI 的 `ida-mcp`（另一个项目） | 必须从 GitHub 装：`https://github.com/mrexodia/ida-pro-mcp/archive/refs/heads/main.zip`，脚本已自动处理 |
-| 注册 JSON 写了 `uv run idalib-mcp`，启动失败 | 该形式要求包在 uv 项目内 | 重跑 `install_ida.py`，本版会写 venv 内 `idalib-mcp` 的绝对路径 |
+| 注册 JSON 写了 `uv run idalib-mcp`，启动失败 | 该形式要求包在 uv 项目内 | 重跑 `install_ida.py`：本版优先写 `<IDA 自带 Python> -m ida_pro_mcp.idalib_supervisor`，不依赖搬目录后会失效的 `.exe` 启动器 |
 | idalib 激活失败 | IDA 版本过低（<9.x 无 idalib）或路径不对 | 确认 IDA Pro 9.x；检查 `<IDA>/idalib/python/py-activate-idalib.py` 存在 |
 | `import idapro` 报 DLL/ABI 错误、`Module use of python3xx.dll conflicts` | 用了系统 Python，而 idalib 是按 IDA 内嵌 Python 编的 | 改用 `<IDADIR>\python3xx\python.exe`；本版脚本会自动探测并优先用它 |
 | 绿色版 IDA 不在 Program Files，脚本探测不到 | 只扫了常规安装位置 | 本版会扫各盘符根目录**及一层子目录**的 `*IDA*`；仍找不到就 `--ida-dir` 一次性指定 |
