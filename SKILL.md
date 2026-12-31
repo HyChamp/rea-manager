@@ -42,7 +42,7 @@ REA · 不带参数 = 看状态
 1. **注册由客户端启动时读取**：`on`/`off` 改完必须重启，当前会话不变。
 2. **新服务要在「连接器管理 → 自定义连接器」点一次信任**，否则重启也不加载。
 3. **`hot-cold` 只加载 4 个热工具**（`binary_session`/`open_binary`/`close_binary`/`get_evidence_bundle`）；要真正分析必须 `full`。
-4. **`on`/`off` 直接改的客户端**只有 workbuddy / codebuddy / cursor 的 `mcp.json`；其他客户端（Claude Code、Codex 等）按 `toggle.py on` 的提示用 `rea setup --client <id>`。
+4. **`on`/`off` 直接改的客户端**：workbuddy / codebuddy / cursor（`mcp.json`）与 claude_code（`~/.claude.json`）；其他客户端（Codex 等）按 `toggle.py on` 的提示用 `rea setup --client <id>`。
 
 ## 固定版本（稳定优先，不追最新）
 

@@ -37,6 +37,8 @@ CLIENTS = {
     "workbuddy": os.path.join("~", ".workbuddy", "mcp.json"),
     "codebuddy": os.path.join("~", ".codebuddy", "mcp.json"),
     "cursor": os.path.join("~", ".cursor", "mcp.json"),
+    # Claude Code 的用户级 MCP 配置也在单个 JSON 顶层的 mcpServers 里（~/.claude.json）
+    "claude_code": os.path.join("~", ".claude.json"),
 }
 
 
@@ -172,6 +174,9 @@ def load_servers(path):
         return None, {}
     except Exception as e:  # noqa: BLE001
         print("[!] %s 解析失败：%s" % (path, e))
+        return None, {}
+    if not isinstance(data, dict):
+        print("[!] %s 顶层不是 JSON 对象，跳过" % path)
         return None, {}
     servers = data.get("mcpServers")
     return data, (servers if isinstance(servers, dict) else {})

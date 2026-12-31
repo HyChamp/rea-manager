@@ -26,7 +26,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _common import (  # noqa: E402
-    IS_WIN, apply_toolchain, load_state, run, save_state, tools_root,
+    IS_WIN, apply_toolchain, load_state, persist_user_env, run, save_state, tools_root,
 )
 
 # 固定到具体 commit（不可变）；只有内置包缺失时才走网络。
@@ -553,23 +553,16 @@ def print_env(lines, show_persist=True):
 
 
 def persist_env(lines):
-    """把变量写进用户级环境（Windows: setx；Unix: 交给 configure_providers 的写法）。"""
+    """把变量写进用户级环境（Windows: 用户环境变量；Unix: 交给 configure_providers 的写法）。"""
     if not IS_WIN:
         print("\n[!] Unix 请用：python scripts/configure_providers.py --persist ...（或手动 source）")
         return False
-    failed = []
-    for k, v in lines:
-        rc, out = run('setx %s "%s"' % (k, v), timeout=60)
-        if rc == 0:
-            print("  [OK] setx %s" % k)
-        else:
-            failed.append(k)
-            print("  [!] setx %s 失败：%s" % (k, (out or "")[:160]))
+    ok, failed = persist_user_env(lines)
     if failed:
         print("  [!] 失败项：%s" % ", ".join(failed))
     else:
         print("  [OK] 已写入用户环境变量（新开的终端生效，当前窗口仍是旧值）")
-    return not failed
+    return ok
 
 
 def main():

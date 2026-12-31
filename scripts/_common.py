@@ -379,17 +379,32 @@ def persist_user_path(dir_to_add):
 
 
 def persist_user_env(pairs):
-    """把若干变量写进用户级环境（Windows: setx）。返回 (ok, 失败变量列表)。"""
+    """把若干变量写进用户级环境（Windows，.NET API，等价 setx 但不截断/不解析特殊字符）。
+
+    旧实现走 `setx KEY "VALUE"`：超过 1024 字符会截断，VALUE 里的 & % 等会被 cmd 解释，
+    而且失败时不一定有非零退出码。这里改用 PowerShell 调 [Environment]::SetEnvironmentVariable
+    并回读校验，路径里有空格/中文/& 都安全。
+    返回 (ok, 失败变量列表)。
+    """
     if not IS_WIN:
         return False, ["Unix 请写 shell 配置（configure_providers.py --persist）"]
     failed = []
     for k, v in pairs:
-        rc, out = run('setx %s "%s"' % (k, v), timeout=60)
-        if rc == 0:
-            print("  [OK] setx %s" % k)
+        key = str(k).replace("'", "''")
+        val = str(v).replace("'", "''")
+        ps = (
+            "$v = '%s';"
+            "[Environment]::SetEnvironmentVariable('%s', $v, 'User');"
+            "$chk = [Environment]::GetEnvironmentVariable('%s', 'User');"
+            "if ($chk -eq $v) { Write-Output 'SET_OK' } else { Write-Output 'SET_FAIL' }"
+        ) % (val, key, key)
+        rc, out = run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps],
+                      shell=False, timeout=120)
+        if rc == 0 and "SET_OK" in out:
+            print("  [OK] 已写入用户环境变量 %s" % k)
         else:
             failed.append(k)
-            print("  [!] setx %s 失败：%s" % (k, (out or "")[:160]))
+            print("  [!] 写入用户环境变量 %s 失败：%s" % (k, (out or "")[:160]))
     return (not failed), failed
 
 

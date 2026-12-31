@@ -3,7 +3,7 @@
 """生成 IDA 注册模板、持久化 REA 相关环境变量。
 
 旧版 Windows 上 `--persist` 只打印 setx 片段，名字叫 persist 却不落地。
-现在真的写：Windows 用 setx（用户级，不需要管理员）并额外生成
+现在真的写：Windows 用用户级环境变量（.NET API，等价 setx 但不会截断）并额外生成
 ~/rea-env.ps1 方便当前会话 dot-source；Unix 写 shell 配置，且块级替换，
 反复执行不会堆出重复段落。
 """
@@ -12,7 +12,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from _common import IS_WIN, run, save_state  # noqa: E402
+from _common import IS_WIN, persist_user_env, save_state  # noqa: E402
 
 BEGIN = "# >>> REA setup >>>"
 END = "# <<< REA setup <<<"
@@ -130,18 +130,11 @@ def main():
 
         # 2) 用户级持久化（新终端生效）
         failed = []
-        for k, v in exports:
-            cmd = 'setx %s "%s"' % (k, v)
-            if args.dry_run:
-                print("会执行：%s" % cmd)
-                continue
-            rc, out = run(cmd, timeout=60)
-            if rc == 0:
-                print("[OK] setx %s" % k)
-            else:
-                failed.append(k)
-                print("[!] setx %s 失败：%s" % (k, (out or "")[:200]))
-        if not args.dry_run:
+        if args.dry_run:
+            for k, v in exports:
+                print('会写入用户环境变量：%s = "%s"' % (k, v))
+        else:
+            _ok, failed = persist_user_env(exports)
             save_state(**{STATE_KEYS.get(k, k.lower()): v for k, v in exports})
             print("\n新开的终端会自动带上这些变量；当前窗口用上面的 . \"rea-env.ps1\"。")
         return 1 if failed else 0
