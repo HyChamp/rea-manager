@@ -17,8 +17,28 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _common import run  # noqa: E402
+import toggle  # noqa: E402
 
 MB = 1024 * 1024
+
+
+def _registration_state():
+    """返回 (active, tools)：当前是否已注册 REA MCP，以及按本机能力自动选族会开多少工具。
+
+    这两个值必须动态算：写死 99 在别的机器/换过族之后就是错的；已 on 时还劝用户
+    「要我 /rea on 吗」更是误导。
+    """
+    try:
+        regs = toggle.find_registrations()
+        active = any(hits for hits in regs.values())
+    except Exception:
+        active = False
+    try:
+        picked, _, _ = toggle.auto_families()
+        tools = sum(toggle.FAMILY_TOOLS.get(f, 0) for f in picked)
+    except Exception:
+        tools = 0
+    return active, tools
 
 # 阈值（都基于实测：kernel32.dll 约 700KB，单次 CLI 分析 15-20 秒）
 BIG_FILE_MB = {
@@ -98,6 +118,8 @@ def main():
     args = ap.parse_args()
 
     suggest, reason, facts = advise(args.path, args.calls, args.last_seconds)
+    active, tools = _registration_state()
+    facts.update({"mcp_active": active, "auto_tools": tools})
     if args.json:
         print(json.dumps({"suggest_on": suggest, "reason": reason, "facts": facts},
                          ensure_ascii=False))
@@ -105,11 +127,15 @@ def main():
         if facts["exists"]:
             print("文件：%s  %.1f MB  %s" % (os.path.basename(args.path),
                                             facts["size_mb"], facts["kind"]))
-        print("结论：%s" % ("建议 /rea on" if suggest else "继续 CLI"))
+        print("结论：%s" % ("建议常驻加速" if suggest else "继续 CLI"))
         print("原因：%s" % reason)
         if suggest:
-            print("提示语（可直接发给用户）：这个目标建议常驻加速，要我 /rea on 吗？"
-                  "（会占 99 个工具的位置，改完需重启）")
+            if active:
+                print("提示语（可直接发给用户）：这个目标建议常驻加速——REA 已经是 on 状态，"
+                      "重启客户端后直接用 MCP 工具即可，无需再 /rea on。")
+            else:
+                cost = "（按本机能力约 %d 个工具，改完需重启）" % tools if tools else ""
+                print("提示语（可直接发给用户）：这个目标建议常驻加速，要我 /rea on 吗？%s" % cost)
     return 1 if suggest else 0
 
 

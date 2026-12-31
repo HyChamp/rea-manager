@@ -13,14 +13,14 @@ user-invocable: true
 ```
 REA · 不带参数 = 看状态
 
-  status [--deep] [--verbose]   现在开没开 / 引擎扫到哪些 / 建议开哪些族
-  on                           打开（= on --auto --profile full）
-  on --profile hot-cold        显式选择轻量档
-  off                          关掉（移除注册，自动备份 mcp.json）
-  verify [--binary X]          真跑一次，验证能不能分析
-  doctor                       官方引擎清单（rea doctor）
-  skill                        装两个 skill（官方说明书 + 管理器自身，只写 skills 目录）
-  install                      装/修环境（Node、JDK、CLI、IDA、JADX）
+  status [--deep] [--verbose]   现在开没开 / 引擎扫到哪些 / 建议开哪些族              → toggle.py status
+  on                           打开（= on --auto --profile full）                      → toggle.py on
+  on --profile hot-cold        显式选择轻量档（只挂 4 个热工具）                       → toggle.py on --profile hot-cold
+  off                          关掉（移除注册，自动备份 mcp.json）                     → toggle.py off
+  verify [--binary X]          真跑一次，验证能不能分析                                → verify.py
+  doctor                       官方引擎清单（rea doctor）                               → doctor.py
+  skill                        装两个 skill（官方说明书 + 管理器自身，只写 skills 目录）→ install_skill.py
+  install                      装/修环境（Node、JDK、CLI、IDA、JADX）                  → install_all.py
   help                         这张表
 ```
 
@@ -34,6 +34,8 @@ REA · 不带参数 = 看状态
 | 切换代价 | 无需重启 | **必须重启客户端** |
 
 **默认走 CLI**。`on` 只在"同一文件连续深挖"时值得。
+
+`on` 默认 `--auto`：只选**本机有引擎**的工具族（例如装了 IDA+JADX 的机器约 99 / 全量 263 个工具），不是功能缺失——没装引擎的族开了也跑不通，CLI 的 204 条命令也不受族限制。要强制全开 263 个：`toggle.py on --families` 后列出全部 19 个族（与 `--auto` 互斥），可用族名见 `toggle.py --help` 或脚本里的 `VALID_FAMILIES`。
 
 ## 三条硬约束（说错就是误导用户）
 

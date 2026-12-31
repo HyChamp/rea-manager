@@ -17,6 +17,8 @@
 顺序要求：先装完环境（Node/JDK/CLI/IDA/JADX）并 verify 通过，再跑本脚本。
 """
 import argparse
+import fnmatch
+import hashlib
 import json
 import os
 import shutil
@@ -40,7 +42,40 @@ MARKERS = {
 
 # ------------------------- 管理器 skill（本包自带） ------------------------- #
 MANAGER_NAME = "rea"
-MANAGER_EXCLUDE = shutil.ignore_patterns("install-windows.cmd", "__pycache__", "*.pyc")
+MANAGER_EXCLUDE_PATTERNS = (
+    "install-windows.cmd",   # 安装包入口，skill 目录里用不到
+    "_test_doctor.cmd",      # 开发自测脚本
+    "rea-manager-*.zip",     # 分发压缩包本身，不该塞进 skill 目录
+    ".git",                  # 在源码仓库里直接跑时别把版本库拷进 skill 目录
+    "__pycache__", "*.pyc",
+)
+MANAGER_EXCLUDE = shutil.ignore_patterns(*MANAGER_EXCLUDE_PATTERNS)
+
+
+def _manager_ignored(name):
+    return any(fnmatch.fnmatch(name, pat) for pat in MANAGER_EXCLUDE_PATTERNS)
+
+
+def _manager_fingerprint(root):
+    """目录内容指纹：忽略 MANAGER_EXCLUDE 后，按相对路径 + 内容 SHA-256 汇总。
+
+    必须比较整棵目录而不是只看 SKILL.md——只改脚本、不改说明时也要触发更新；
+    目录里多出来的文件（旧版夹带的 zip 等）也算不同，重装时顺带清掉。
+    """
+    entries = []
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = sorted(d for d in dirnames if not _manager_ignored(d))
+        for fn in sorted(filenames):
+            if _manager_ignored(fn):
+                continue
+            full = os.path.join(dirpath, fn)
+            rel = os.path.relpath(full, root).replace(os.sep, "/")
+            h = hashlib.sha256()
+            with open(full, "rb") as f:
+                for chunk in iter(lambda: f.read(1 << 20), b""):
+                    h.update(chunk)
+            entries.append((rel, h.hexdigest()))
+    return entries
 
 
 def manager_source_dir():
@@ -123,15 +158,11 @@ def install_manager_into(skills_root, dry_run=False):
         print("  [迁移] 旧备份移出 skills 根（避免同名冲突）→ %s" % os.path.join(backup_root(), stray))
 
     if os.path.isdir(dest):
-        old_md = os.path.join(dest, "SKILL.md")
         try:
-            with open(old_md, "r", encoding="utf-8", errors="replace") as f:
-                old = f.read()
-            with open(os.path.join(src, "SKILL.md"), "r", encoding="utf-8", errors="replace") as f:
-                new = f.read()
+            same = _manager_fingerprint(dest) == _manager_fingerprint(src)
         except Exception:
-            old, new = None, None
-        if old is not None and old == new:
+            same = False
+        if same:
             return True, "已是最新（%s）" % dest, dest
         backup = os.path.join(backup_root(), "%s-%s" % (MANAGER_NAME, time.strftime("%Y%m%d%H%M%S")))
         shutil.copytree(dest, backup)

@@ -57,6 +57,30 @@ BROWSER_EXES = [
 ]
 
 
+def _find_adb():
+    """找 adb：优先显式覆盖与 Android SDK 标准位置，最后才查 PATH。
+
+    只查 shutil.which 会漏掉「装了 Android SDK 但没把 platform-tools 加进 PATH」
+    的机器（Windows 上很常见），那会让 adb 族 24 个工具被静默跳过。
+    """
+    exe = "adb.exe" if os.name == "nt" else "adb"
+    cands = []
+    override = os.environ.get("REA_ADB_PATH")
+    if override:
+        cands.append(override)
+    for var in ("ANDROID_HOME", "ANDROID_SDK_ROOT"):
+        base = os.environ.get(var)
+        if base:
+            cands.append(os.path.join(base, "platform-tools", exe))
+    local = os.environ.get("LOCALAPPDATA")
+    if local:
+        cands.append(os.path.join(local, "Android", "Sdk", "platform-tools", exe))
+    for c in cands:
+        if os.path.isfile(c):
+            return c
+    return shutil.which("adb")
+
+
 def detect_capabilities():
     """探测本机到底有哪些引擎/工具，返回 {能力: 依据或 None}。"""
     caps = {}
@@ -77,9 +101,10 @@ def detect_capabilities():
     heap = os.environ.get("REA_HEAP_MIB")
     caps["heap"] = heap
 
-    for tool in ("adb", "frida", "flutter", "dotnet", "mono", "tshark", "dumpcap",
+    for tool in ("frida", "flutter", "dotnet", "mono", "tshark", "dumpcap",
                  "apktool", "jeb", "electron", "node", "binwalk", "uefitool"):
         caps[tool] = shutil.which(tool)
+    caps["adb"] = _find_adb()
 
     env_apk = os.environ.get("REA_APKTOOL_PATH")
     if not caps["apktool"] and env_apk and os.path.isfile(env_apk):
@@ -115,7 +140,7 @@ def auto_families():
     take("android", bool(caps["jadx"]) and bool(caps["jdk"]),
          "JADX JAR + 完整 JDK 就绪", "缺 JADX 或完整 JDK")
     take("apktool", bool(caps["apktool"]), "找到 apktool", "没装 apktool")
-    take("adb", bool(caps["adb"]), "PATH 上有 adb", "PATH 上没有 adb")
+    take("adb", bool(caps["adb"]), "找到 adb：%s" % caps["adb"], "PATH/SDK 目录里都没有 adb")
     take("jeb", bool(caps["jeb"]), "找到 jeb 启动器", "没装 JEB")
     take("frida", bool(caps["frida"]), "PATH 上有 frida", "没装 frida")
     take("flutter", bool(caps["flutter"]), "找到 flutter SDK", "没装 flutter")
@@ -304,7 +329,7 @@ def scan_untracked():
         for d in _find_candidates(["platform-tools"], max_dirs=2500):
             exe = os.path.join(d, "adb.exe" if os.name == "nt" else "adb")
             if os.path.isfile(exe):
-                out.append(("adb", exe, "把 %s 加入 PATH" % d))
+                out.append(("adb", exe, "把 %s 加入 PATH，或设 REA_ADB_PATH=%s" % (d, exe)))
                 break
 
     # apktool：jar 在但没有包装脚本
@@ -357,6 +382,14 @@ def cmd_status(args):
         print("结论：未注册 → REA 的 263 个工具不在上下文里，只有你能手动跑 CLI。")
         print("      想要工具：python scripts/toggle.py on（然后重启客户端）")
 
+    # 失效的环境变量：on 会静默摘除，但 status 也要让人看见，否则引擎被跳过却不知原因
+    _, dropped = sanitized_env()
+    if dropped:
+        print("\n环境变量失效（指向不存在的路径，不会写入注册）：")
+        for k, v in dropped:
+            print("  ! %-20s %s" % (k, v))
+        print("      处理：重设正确路径，或删掉该变量；重新 on 一次即可刷新注册。")
+
     print("\n引擎扫描（只列已安装的，没装的隐藏）：")
     installed, hidden = scan_engines()
     if installed:
@@ -389,8 +422,17 @@ def cmd_status(args):
         picked, _, _ = auto_families()
         if picked:
             total = sum(FAMILY_TOOLS.get(f, 0) for f in picked)
+            registered = set()
+            for hits in regs.values():
+                for _, spec in hits:
+                    env = (spec.get("env") or {}) if isinstance(spec, dict) else {}
+                    registered |= {x.strip() for x in str(env.get("REA_MCP_TOOL_FAMILIES", "")).split(",") if x.strip()}
             print("\n按本机能力建议开：%s" % ", ".join(picked))
-            print("  → 约 %d tools（全量 %d）；应用方式：toggle.py on --auto" % (total, sum(FAMILY_TOOLS.values())))
+            if registered and set(picked) <= registered:
+                print("  → 当前注册已覆盖以上 %d 个族（约 %d tools），无需重复 on" % (len(picked), total))
+            else:
+                print("  → 约 %d tools（全量 %d）；应用方式：python scripts/toggle.py on（默认按本机能力选族）"
+                      % (total, sum(FAMILY_TOOLS.values())))
     except Exception:
         pass
 
@@ -520,6 +562,7 @@ def cmd_on(args):
         print()
 
     failed = False
+    changed_any = False
     for c in clients:
         if c not in CLIENTS:
             failed = True
@@ -560,15 +603,24 @@ def cmd_on(args):
         if args.dry_run:
             print("[OK] %s 干跑：将写入 %s" % (c, brief(planned) or "(无变更)"))
         else:
-            print("[OK] %s 已写入注册：%s" % (c, brief(applied) or "(无变更)"))
             pruned = prune_registration_env(c)
+            if applied or pruned:
+                changed_any = True
+            print("[OK] %s 已写入注册：%s" % (c, brief(applied) or "(无变更)"))
             if pruned:
                 print("     已从注册里剔除失效环境变量：%s" % ", ".join(sorted(set(pruned))))
 
-    print("\n注意：注册在客户端**启动时**读取 —— 必须重启 WorkBuddy/对应客户端才生效，")
-    print("      当前会话的上下文不会立刻变化。")
+    if failed:
+        return 1
+    if args.dry_run:
+        print("\n干跑结束，未写任何配置。")
+    elif not changed_any:
+        print("\n配置无变化（注册已是最新）—— 无需重启客户端。")
+    else:
+        print("\n注意：注册在客户端**启动时**读取 —— 必须重启 WorkBuddy/对应客户端才生效，")
+        print("      当前会话的上下文不会立刻变化。")
     print("      想确认写进去了：python scripts/toggle.py status")
-    return 1 if failed else 0
+    return 0
 
 
 # -------------------------------- off ------------------------------------- #
